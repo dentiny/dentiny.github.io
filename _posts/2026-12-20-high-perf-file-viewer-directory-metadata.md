@@ -372,7 +372,6 @@ When a viewer pod in Europe reads a snapshot in US-East, every cold S3 round tri
 
 - **Metadata is eventually fresh, not live.** Stats lag behind writes until the next scheduled or triggered scan, plus up to 30 minutes before a viewer pod reopens the latest snapshot.
 - **NFS `mtime` reuse misses in-place rewrites.** POSIX updates a directory's `mtime` when entries are added, removed or renamed, not when an existing file is overwritten in place. If files aren't write-once, you need to skip caching recently modified directories and run periodic full scans.
-- **Percentiles are approximate except `P100`.** KLL sketches keep memory constant at the cost of a small bounded rank error on `P50`–`P99`; `P100` is always exact.
 - **Cold cross-region starts still pay for the first fetch.** Until the local SST cache warms up after a pod restart, the first lookup on a fresh pod pays remote S3 latency.
 - **4-key `IN` chunks mean more SQL statements.** Splitting a 200-key lookup into 50 tiny statements adds a bit of prepare/dispatch overhead, which is still far cheaper than one table scan over S3.
 
