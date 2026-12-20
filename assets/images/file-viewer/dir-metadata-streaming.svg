@@ -1,0 +1,116 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 560" width="1000" height="560" font-family="Inter, -apple-system, 'Helvetica Neue', Helvetica, Arial, sans-serif">
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
+      <path d="M 1 1 L 9 5 L 1 9" fill="none" stroke="#3B4350" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+    </marker>
+    <marker id="arrow-blue" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
+      <path d="M 1 1 L 9 5 L 1 9" fill="none" stroke="#4A86E8" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+    </marker>
+    <marker id="arrow-green" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
+      <path d="M 1 1 L 9 5 L 1 9" fill="none" stroke="#3FA142" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+    </marker>
+  </defs>
+
+  <rect width="1000" height="560" rx="16" fill="#FFFFFF"/>
+
+  <!-- Left panel: Bottom-up streaming & KLL merge -->
+  <text x="36" y="40" font-size="13" font-weight="700" letter-spacing="1.2" fill="#8C7A4B">1. BOUNDED-MEMORY TREE ROLLUP (NODESLAB + KLL SKETCH)</text>
+  <rect x="36" y="56" width="452" height="472" rx="12" fill="#F8F9FA" stroke="#D0D7DE" stroke-width="1.5"/>
+
+  <!-- Tree nodes -->
+  <g font-size="13.5" fill="#1F2328">
+    <!-- Root -->
+    <rect x="172" y="78" width="180" height="62" rx="8" fill="#FFFFFF" stroke="#3B4350" stroke-width="2"/>
+    <text x="262" y="103" text-anchor="middle" font-weight="700">/datasets (parent)</text>
+    <text x="262" y="124" text-anchor="middle" font-size="12" fill="#57606A">remaining_children: 1</text>
+
+    <!-- Child A (completed, freed) -->
+    <rect x="58" y="196" width="174" height="80" rx="8" fill="#EEF8EE" stroke="#3FA142" stroke-width="2" stroke-dasharray="5 3"/>
+    <text x="145" y="220" text-anchor="middle" font-weight="700" fill="#2A7A2E">pretrain/ ✓ emitted</text>
+    <text x="145" y="240" text-anchor="middle" font-size="12" fill="#3B4350">size + count + KLL</text>
+    <text x="145" y="260" text-anchor="middle" font-size="11.5" font-weight="600" fill="#3FA142">slot freed immediately</text>
+
+    <!-- Child B (in flight) -->
+    <rect x="288" y="196" width="178" height="80" rx="8" fill="#FFFFFF" stroke="#4A86E8" stroke-width="2"/>
+    <text x="377" y="220" text-anchor="middle" font-weight="700" fill="#1F2328">posttrain/ (active)</text>
+    <text x="377" y="240" text-anchor="middle" font-size="12" fill="#57606A">remaining_children: 2</text>
+    <text x="377" y="260" text-anchor="middle" font-size="11.5" fill="#4A86E8">in NodeSlab</text>
+  </g>
+
+  <!-- Arrows rolling up -->
+  <path d="M 145 192 L 222 144" stroke="#3FA142" stroke-width="2" fill="none" marker-end="url(#arrow-green)"/>
+  <text x="116" y="168" font-size="11.5" font-weight="600" fill="#3FA142">merge(KLL)</text>
+  <path d="M 377 192 L 302 144" stroke="#4A86E8" stroke-width="1.8" stroke-dasharray="3 4" fill="none"/>
+
+  <!-- Emission sink -->
+  <path d="M 145 278 L 145 326" stroke="#3FA142" stroke-width="2" fill="none" marker-end="url(#arrow-green)"/>
+  <rect x="58" y="332" width="408" height="72" rx="8" fill="#FFFFFF" stroke="#B6BCC6" stroke-width="1.5"/>
+  <text x="76" y="358" font-size="13.5" font-weight="700" fill="#1F2328">Stream directly to sink (Arrow batch → DuckDB)</text>
+  <text x="76" y="380" font-size="12" fill="#57606A">Memory stays O(active tree depth × concurrency), not O(50M dirs).</text>
+  <text x="76" y="396" font-size="12" fill="#57606A">Empty dirs never allocate a KLL sketch (lazy Option&lt;KllSketch&gt;).</text>
+
+  <!-- KLL summary box -->
+  <rect x="58" y="422" width="408" height="86" rx="8" fill="#F1F2F4" stroke="#3B4350" stroke-width="1.5"/>
+  <text x="76" y="446" font-size="13" font-weight="700" fill="#1F2328">Why KLL Sketch for File-Size Percentiles?</text>
+  <text x="76" y="468" font-size="12" fill="#57606A">• Constant few-KB footprint per active directory</text>
+  <text x="76" y="486" font-size="12" fill="#57606A">• Associative merge: parent.sketch.merge(&amp;child.sketch)</text>
+  <text x="76" y="502" font-size="12" fill="#57606A">• Exact P100 max + tight P50 / P75 / P90 / P99, serializable to bytes</text>
+
+  <!-- Right Top: Object Storage Adaptive Prefix Sharding -->
+  <text x="518" y="40" font-size="13" font-weight="700" letter-spacing="1.2" fill="#4A86E8">2. S3 ADAPTIVE MULTI-LEVEL PREFIX SHARDING</text>
+  <rect x="518" y="56" width="446" height="214" rx="12" fill="#F8F9FA" stroke="#D0D7DE" stroke-width="1.5"/>
+
+  <g font-size="12.5" fill="#1F2328" text-anchor="middle">
+    <rect x="668" y="72" width="146" height="36" rx="6" fill="#FFFFFF" stroke="#3B4350" stroke-width="1.8"/>
+    <text x="741" y="95" font-weight="600">s3://bucket/</text>
+
+    <rect x="536" y="132" width="120" height="36" rx="6" fill="#EEF8EE" stroke="#3FA142" stroke-width="1.5"/>
+    <text x="596" y="155" font-weight="600">a/ (leaf ✓)</text>
+
+    <rect x="681" y="132" width="120" height="36" rx="6" fill="#FFFFFF" stroke="#4A86E8" stroke-width="1.8"/>
+    <text x="741" y="155" font-weight="600">b/ (skewed!)</text>
+
+    <rect x="826" y="132" width="120" height="36" rx="6" fill="#FFFFFF" stroke="#3B4350" stroke-width="1.5"/>
+    <text x="886" y="155" font-weight="600">c/ (shard)</text>
+
+    <!-- Sub-shards under skewed b/ -->
+    <rect x="628" y="194" width="72" height="32" rx="6" fill="#EBF2FC" stroke="#4A86E8"/>
+    <text x="664" y="214" font-size="12">b/00/</text>
+    <rect x="708" y="194" width="72" height="32" rx="6" fill="#EBF2FC" stroke="#4A86E8"/>
+    <text x="744" y="214" font-size="12">b/01/</text>
+    <rect x="788" y="194" width="72" height="32" rx="6" fill="#EBF2FC" stroke="#4A86E8"/>
+    <text x="824" y="214" font-size="12">b/02/</text>
+  </g>
+  <g stroke="#3B4350" stroke-width="1.6" fill="none" marker-end="url(#arrow)">
+    <path d="M 700 108 L 610 130"/>
+    <path d="M 741 108 L 741 130"/>
+    <path d="M 782 108 L 872 130"/>
+  </g>
+  <g stroke="#4A86E8" stroke-width="1.6" fill="none" marker-end="url(#arrow-blue)">
+    <path d="M 718 168 L 672 192"/>
+    <path d="M 741 168 L 744 192"/>
+    <path d="M 764 168 L 816 192"/>
+  </g>
+  <text x="536" y="252" font-size="12" fill="#57606A">Expand up to 3 levels when shards &lt; 4× concurrency → parallel ShardStreams.</text>
+
+  <!-- Right Bottom: NFS Incremental Reuse + Flat-File Hash Index -->
+  <text x="518" y="302" font-size="13" font-weight="700" letter-spacing="1.2" fill="#3FA142">3. NFS INCREMENTAL REUSE + FLAT-FILE INDEX</text>
+  <rect x="518" y="318" width="446" height="210" rx="12" fill="#F8F9FA" stroke="#D0D7DE" stroke-width="1.5"/>
+
+  <g font-size="12.5" fill="#1F2328">
+    <rect x="536" y="338" width="128" height="58" rx="8" fill="#FFFFFF" stroke="#3B4350" stroke-width="1.8"/>
+    <text x="600" y="362" text-anchor="middle" font-weight="700">1. stat(dir)</text>
+    <text x="600" y="381" text-anchor="middle" font-size="11.5" fill="#57606A">NFS worker pool</text>
+
+    <rect x="692" y="338" width="254" height="58" rx="8" fill="#EEF8EE" stroke="#3FA142" stroke-width="1.8"/>
+    <text x="819" y="362" text-anchor="middle" font-weight="700" fill="#2A7A2E">mtime unchanged → reuse listing</text>
+    <text x="819" y="381" text-anchor="middle" font-size="11.5" fill="#3B4350">skips readdir + per-file stat</text>
+
+    <rect x="536" y="422" width="410" height="88" rx="8" fill="#FFFFFF" stroke="#B6BCC6" stroke-width="1.5"/>
+    <text x="554" y="446" font-size="13" font-weight="700" fill="#1F2328">Replaced per-dir DuckDB SQL with an Indexed Flat File</text>
+    <text x="554" y="468" font-size="12" fill="#57606A">• Stream previous snapshot via Arrow → write compact local flat file</text>
+    <text x="554" y="486" font-size="12" fill="#57606A">• 16-bit hash-prefix bucket table (65,536 buckets) narrows search to O(1)</text>
+    <text x="554" y="502" font-size="12" fill="#57606A">• Dedicated NFS worker pool + nconnect=16 avoids Tokio blocking stalls</text>
+  </g>
+  <path d="M 664 367 L 688 367" stroke="#3FA142" stroke-width="2" fill="none" marker-end="url(#arrow-green)"/>
+</svg>

@@ -1,0 +1,144 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 620" width="1000" height="620" font-family="Inter, -apple-system, 'Helvetica Neue', Helvetica, Arial, sans-serif">
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
+      <path d="M 1 1 L 9 5 L 1 9" fill="none" stroke="#3B4350" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+    </marker>
+    <marker id="arrow-blue" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
+      <path d="M 1 1 L 9 5 L 1 9" fill="none" stroke="#4A86E8" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+    </marker>
+    <marker id="arrow-green" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
+      <path d="M 1 1 L 9 5 L 1 9" fill="none" stroke="#3FA142" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+    </marker>
+    <symbol id="duck" viewBox="-20 -20 40 40">
+      <circle r="20" fill="#000"/>
+      <circle cx="-4" r="9" fill="#FFF100"/>
+      <rect x="6.5" y="-3" width="7" height="6" rx="3" fill="#FFF100"/>
+    </symbol>
+    <symbol id="bucket" viewBox="0 0 60 64">
+      <g fill="none" stroke="#3FA142" stroke-width="3" stroke-linejoin="round">
+        <ellipse cx="28" cy="10" rx="24" ry="7"/>
+        <path d="M 4 10 L 10 56 Q 28 64 46 56 L 52 10"/>
+        <path d="M 22 24 C 34 30, 48 36, 56 34" stroke-linecap="round"/>
+      </g>
+      <circle cx="22" cy="24" r="3" fill="#3FA142"/>
+    </symbol>
+  </defs>
+
+  <rect width="1000" height="620" rx="16" fill="#FFFFFF"/>
+
+  <!-- Section headers -->
+  <text x="44" y="42" font-size="13" font-weight="700" letter-spacing="1.2" fill="#8C7A4B">WRITE PATH — CRONJOB OR ONE-SHOT INDEXER</text>
+  <text x="536" y="42" font-size="13" font-weight="700" letter-spacing="1.2" fill="#4A86E8">READ PATH — STATELESS SERVING</text>
+
+  <!-- Subtle divider -->
+  <line x1="496" y1="28" x2="496" y2="412" stroke="#E5E7EB" stroke-width="1.5" stroke-dasharray="4 6"/>
+
+  <!-- Left: Storage sources -->
+  <g font-size="16" fill="#1F2328">
+    <rect x="44" y="64" width="186" height="68" rx="10" fill="#F1F2F4" stroke="#3B4350" stroke-width="2"/>
+    <text x="137" y="93" text-anchor="middle" font-weight="600">Shared NFS</text>
+    <text x="137" y="115" text-anchor="middle" font-size="13" fill="#57606A">POSIX trees, multi-region</text>
+
+    <rect x="256" y="64" width="206" height="68" rx="10" fill="#F1F2F4" stroke="#3B4350" stroke-width="2"/>
+    <text x="359" y="93" text-anchor="middle" font-weight="600">Object Storage</text>
+    <text x="359" y="115" text-anchor="middle" font-size="13" fill="#57606A">S3-compatible buckets</text>
+  </g>
+
+  <!-- Arrows from storage to CronJob -->
+  <g stroke="#3B4350" stroke-width="2" fill="none" marker-end="url(#arrow)">
+    <path d="M 137 136 L 137 188"/>
+    <path d="M 359 136 L 359 188"/>
+  </g>
+  <text x="148" y="169" font-size="13" fill="#57606A">readdir / stat</text>
+  <text x="370" y="169" font-size="13" fill="#57606A">ListObjectsV2</text>
+
+  <!-- Left: Metadata Indexer -->
+  <rect x="44" y="194" width="418" height="170" rx="12" fill="#F1F2F4" stroke="#3B4350" stroke-width="2"/>
+  <use href="#duck" x="64" y="210" width="34" height="34"/>
+  <text x="110" y="229" font-size="17" font-weight="600" fill="#1F2328">Metadata Indexer</text>
+  <text x="110" y="247" font-size="12" fill="#57606A">CronJob or one-shot triggered</text>
+  <text x="442" y="232" text-anchor="end" font-size="12" font-weight="600" fill="#8C7A4B">ONLY WRITER</text>
+
+  <g font-size="13.5" fill="#1F2328" text-anchor="middle">
+    <rect x="64" y="260" width="118" height="84" rx="8" fill="#FFFFFF" stroke="#B6BCC6"/>
+    <text x="123" y="286" font-weight="600">dir-metadata</text>
+    <text x="123" y="306" font-size="12" fill="#57606A">bottom-up stream</text>
+    <text x="123" y="324" font-size="12" fill="#57606A">KLL sketch</text>
+
+    <rect x="194" y="260" width="118" height="84" rx="8" fill="#FFFFFF" stroke="#B6BCC6"/>
+    <text x="253" y="286" font-weight="600">Incremental</text>
+    <text x="253" y="306" font-size="12" fill="#57606A">flat-file index</text>
+    <text x="253" y="324" font-size="12" fill="#57606A">mtime reuse</text>
+
+    <rect x="324" y="260" width="118" height="84" rx="8" fill="#FFFFFF" stroke="#B6BCC6"/>
+    <text x="383" y="286" font-weight="600">Local Stage</text>
+    <text x="383" y="306" font-size="12" fill="#57606A">Arrow batches</text>
+    <text x="383" y="324" font-size="12" fill="#57606A">atomic publish</text>
+  </g>
+
+  <!-- Right: Clients -->
+  <g font-size="16" fill="#1F2328">
+    <rect x="536" y="64" width="198" height="68" rx="10" fill="#F1F2F4" stroke="#3B4350" stroke-width="2"/>
+    <text x="635" y="93" text-anchor="middle" font-weight="600">Web UI</text>
+    <text x="635" y="114" text-anchor="middle" font-size="13" fill="#57606A">async viewport browsing</text>
+
+    <rect x="758" y="64" width="198" height="68" rx="10" fill="#F1F2F4" stroke="#3B4350" stroke-width="2"/>
+    <text x="857" y="93" text-anchor="middle" font-weight="600">Agents &amp; Quota</text>
+    <text x="857" y="114" text-anchor="middle" font-size="13" fill="#57606A">stateless HTTP stats API</text>
+  </g>
+
+  <!-- Client arrows -->
+  <g stroke="#4A86E8" stroke-width="2" fill="none" marker-end="url(#arrow-blue)">
+    <path d="M 635 136 L 635 188"/>
+    <path d="M 857 136 L 857 188"/>
+  </g>
+  <text x="646" y="169" font-size="12.5" fill="#4A86E8">POST /api/dir-stats</text>
+  <text x="868" y="169" font-size="12.5" fill="#4A86E8">/size, /cached-*</text>
+
+  <!-- Right: Stateless File Viewer -->
+  <rect x="536" y="194" width="420" height="170" rx="12" fill="#F1F2F4" stroke="#3B4350" stroke-width="2"/>
+  <use href="#duck" x="556" y="210" width="34" height="34"/>
+  <text x="602" y="233" font-size="18" font-weight="600" fill="#1F2328">File Viewer Pods (Read-Only)</text>
+  <text x="938" y="232" text-anchor="end" font-size="12" font-weight="600" fill="#4A86E8">STATELESS</text>
+
+  <g font-size="13.5" fill="#1F2328" text-anchor="middle">
+    <rect x="556" y="260" width="120" height="84" rx="8" fill="#FFFFFF" stroke="#B6BCC6"/>
+    <text x="616" y="286" font-weight="600">100k TTL LRU</text>
+    <text x="616" y="306" font-size="12" fill="#57606A">in-memory hits</text>
+    <text x="616" y="324" font-size="12" fill="#57606A">0 DB round-trips</text>
+
+    <rect x="688" y="260" width="120" height="84" rx="8" fill="#FFFFFF" stroke="#B6BCC6"/>
+    <text x="748" y="286" font-weight="600">DuckDB Pool</text>
+    <text x="748" y="306" font-size="12" fill="#57606A">4-key IN chunks</text>
+    <text x="748" y="324" font-size="12" fill="#57606A">30m refresh</text>
+
+    <rect x="820" y="260" width="118" height="84" rx="8" fill="#FFFFFF" stroke="#B6BCC6"/>
+    <text x="879" y="286" font-weight="600">Local Disk SST</text>
+    <text x="879" y="306" font-size="12" fill="#57606A">2 GiB cache</text>
+    <text x="879" y="324" font-size="12" fill="#57606A">SlateDB blocks</text>
+  </g>
+
+  <!-- Arrows down to shared S3 bucket -->
+  <path d="M 253 368 L 253 444" stroke="#3FA142" stroke-width="2.2" fill="none" marker-end="url(#arrow-green)"/>
+  <text x="267" y="414" font-size="14" font-weight="600" fill="#3FA142">writes snapshot (duckdb_objfs://)</text>
+
+  <path d="M 748 444 L 748 368" stroke="#4A86E8" stroke-width="2.2" stroke-dasharray="3 5" stroke-linecap="round" fill="none" marker-end="url(#arrow-blue)"/>
+  <text x="762" y="414" font-size="14" font-weight="600" fill="#4A86E8">read-only attach (multi-region)</text>
+
+  <!-- Shared Object Storage Bucket -->
+  <rect x="44" y="452" width="912" height="132" rx="14" fill="#F4FAF4" stroke="#3FA142" stroke-width="2"/>
+  <use href="#bucket" x="72" y="486" width="58" height="62"/>
+  <text x="150" y="494" font-size="20" font-weight="700" fill="#1F2328">Object Storage Bucket — The Only Shared State</text>
+  <text x="150" y="520" font-size="14.5" fill="#57606A">Native DuckDB databases stored via duckdb_object_storage (SlateDB + OpenDAL): ART primary-key index, STRUCT stats, zero external DB.</text>
+
+  <g font-size="13" font-weight="600" fill="#1F2328">
+    <rect x="150" y="538" width="248" height="32" rx="6" fill="#FFFFFF" stroke="#B7DDB8"/>
+    <text x="274" y="559" text-anchor="middle">s3://meta/nfs-region-a/metadata.duckdb</text>
+
+    <rect x="414" y="538" width="256" height="32" rx="6" fill="#FFFFFF" stroke="#B7DDB8"/>
+    <text x="542" y="559" text-anchor="middle">s3://meta/object-storage/metadata.duckdb</text>
+
+    <rect x="686" y="538" width="244" height="32" rx="6" fill="#FFFFFF" stroke="#B7DDB8"/>
+    <text x="808" y="559" text-anchor="middle">No Postgres · No Metastore · No Lock Server</text>
+  </g>
+</svg>
