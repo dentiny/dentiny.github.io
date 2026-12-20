@@ -1,0 +1,159 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 560" width="1000" height="560" font-family="Inter, -apple-system, 'Helvetica Neue', Helvetica, Arial, sans-serif">
+  <rect width="1000" height="560" rx="16" fill="#0F141B"/>
+
+  <!-- Top browser chrome bar -->
+  <rect x="20" y="18" width="960" height="44" rx="10" fill="#171E27" stroke="#283240" stroke-width="1.5"/>
+  <circle cx="44" cy="40" r="5" fill="#F07878"/>
+  <circle cx="62" cy="40" r="5" fill="#E8B95B"/>
+  <circle cx="80" cy="40" r="5" fill="#75D3A6"/>
+  <rect x="110" y="27" width="540" height="26" rx="6" fill="#0F141B" stroke="#283240"/>
+  <text x="124" y="44" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="12.5" fill="#C9D3DF">s3://datasets/pretrain/</text>
+  <rect x="664" y="27" width="112" height="26" rx="6" fill="#1D2633" stroke="#2E3B4E"/>
+  <text x="720" y="44" text-anchor="middle" font-size="12" fill="#9AA8BA">us-east-1</text>
+  <rect x="788" y="27" width="84" height="26" rx="6" fill="#1D2633" stroke="#2E3B4E"/>
+  <text x="830" y="44" text-anchor="middle" font-size="12" fill="#C9D3DF">Copy link</text>
+  <rect x="882" y="27" width="84" height="26" rx="6" fill="#1D2633" stroke="#2E3B4E"/>
+  <text x="924" y="44" text-anchor="middle" font-size="12" fill="#C9D3DF">Refresh</text>
+
+  <!-- Main Directory Table Panel -->
+  <rect x="20" y="76" width="570" height="464" rx="10" fill="#141A23" stroke="#283240" stroke-width="1.5"/>
+  <text x="38" y="102" font-size="11" font-weight="700" letter-spacing="1.2" fill="#75D3A6">DIRECTORY</text>
+  <text x="38" y="126" font-size="19" font-weight="700" fill="#F0F4FA">pretrain</text>
+  <text x="38" y="144" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11.5" fill="#7F8EA3">s3://datasets/pretrain/</text>
+
+  <!-- Table Header -->
+  <rect x="21" y="160" width="568" height="32" fill="#1B232E"/>
+  <line x1="21" y1="160" x2="589" y2="160" stroke="#283240"/>
+  <line x1="21" y1="192" x2="589" y2="192" stroke="#283240"/>
+  <g font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11" font-weight="600" fill="#8C9BB0">
+    <text x="36" y="180">NAME</text>
+    <text x="208" y="180">SIZE</text>
+    <text x="292" y="180">MODIFIED</text>
+    <text x="412" y="180">ATTRIBUTES</text>
+  </g>
+
+  <!-- Row 1: corpus-v2.lance -->
+  <g font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11.5">
+    <text x="36" y="222" fill="#F0F4FA">▸ corpus-v2.lance</text>
+    <text x="208" y="222" fill="#C9D3DF">1.4 TiB</text>
+    <text x="292" y="222" fill="#8C9BB0">2026-11-18</text>
+    <rect x="410" y="206" width="110" height="24" rx="5" fill="#173026" stroke="#2E6B52"/>
+    <text x="465" y="222" text-anchor="middle" fill="#75D3A6">740 files</text>
+    <!-- Lance badge under row 1 -->
+    <rect x="528" y="206" width="52" height="24" rx="5" fill="#132930" stroke="#2E6B78"/>
+    <text x="554" y="222" text-anchor="middle" font-size="10.5" fill="#62C8D4">Lance↗</text>
+    <line x1="21" y1="242" x2="589" y2="242" stroke="#1E2733"/>
+  </g>
+
+  <!-- Row 2: highlighted small-file problem -->
+  <g font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11.5">
+    <rect x="21" y="243" width="568" height="50" fill="#1C2733"/>
+    <text x="36" y="272" fill="#F0F4FA" font-weight="600">▸ raw-web-shards</text>
+    <text x="208" y="272" fill="#F0F4FA">112.4 GiB</text>
+    <text x="292" y="272" fill="#8C9BB0">2026-12-19</text>
+    <rect x="410" y="256" width="144" height="24" rx="5" fill="#332615" stroke="#B88435"/>
+    <text x="482" y="272" text-anchor="middle" fill="#F2C06B">2,418,920 files</text>
+    <line x1="21" y1="293" x2="589" y2="293" stroke="#1E2733"/>
+  </g>
+
+  <!-- Row 3 -->
+  <g font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11.5">
+    <text x="36" y="322" fill="#F0F4FA">▸ pdf-extracts</text>
+    <text x="208" y="322" fill="#C9D3DF">684.2 GiB</text>
+    <text x="292" y="322" fill="#8C9BB0">2026-10-04</text>
+    <rect x="410" y="306" width="120" height="24" rx="5" fill="#173026" stroke="#2E6B52"/>
+    <text x="470" y="322" text-anchor="middle" fill="#75D3A6">12,840 files</text>
+    <line x1="21" y1="342" x2="589" y2="342" stroke="#1E2733"/>
+  </g>
+
+  <!-- Row 4 -->
+  <g font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11.5">
+    <text x="36" y="372" fill="#F0F4FA">▸ checkpoints-old</text>
+    <text x="208" y="372" fill="#C9D3DF">9.8 TiB</text>
+    <text x="292" y="372" fill="#8C9BB0">2026-06-12</text>
+    <rect x="410" y="356" width="110" height="24" rx="5" fill="#173026" stroke="#2E6B52"/>
+    <text x="465" y="372" text-anchor="middle" fill="#75D3A6">4,102 files</text>
+    <line x1="21" y1="392" x2="589" y2="392" stroke="#1E2733"/>
+  </g>
+
+  <!-- Row 5: Async loading state -->
+  <g font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11.5">
+    <text x="36" y="422" fill="#F0F4FA">▸ eval-benchmarks</text>
+    <text x="208" y="422" fill="#62C8D4">…</text>
+    <text x="292" y="422" fill="#5A687A">—</text>
+    <text x="412" y="422" fill="#62C8D4">…</text>
+    <line x1="21" y1="442" x2="589" y2="442" stroke="#1E2733"/>
+  </g>
+
+  <!-- Callout notes under table -->
+  <g font-size="12" fill="#9AA8BA">
+    <text x="36" y="476">• Rows render immediately; Size &amp; Attributes stream in asynchronously</text>
+    <text x="36" y="498">• .lance directories expose one-click deep links into Lance Data Viewer</text>
+    <text x="36" y="520">• Files preview inline (images, video, audio, PDF, paginated text)</text>
+  </g>
+
+  <!-- Connector from highlighted row to Attributes Modal -->
+  <path d="M 556 268 L 606 268" stroke="#F2C06B" stroke-width="2" stroke-dasharray="4 4"/>
+  <circle cx="556" cy="268" r="4" fill="#F2C06B"/>
+
+  <!-- Right: Directory Attributes Modal -->
+  <rect x="610" y="76" width="370" height="464" rx="12" fill="#171E27" stroke="#3B495C" stroke-width="1.8"/>
+  <text x="632" y="104" font-size="10.5" font-weight="700" letter-spacing="1.2" fill="#75D3A6">DIRECTORY ATTRIBUTES</text>
+  <text x="632" y="128" font-size="18" font-weight="700" fill="#F0F4FA">raw-web-shards</text>
+  <text x="632" y="146" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11" fill="#7F8EA3">s3://datasets/pretrain/raw-web-shards</text>
+  <line x1="610" y1="160" x2="980" y2="160" stroke="#283240"/>
+
+  <!-- Summary section -->
+  <text x="632" y="184" font-size="10.5" font-weight="700" letter-spacing="1.2" fill="#7F8EA3">SUMMARY</text>
+  <g font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="12">
+    <text x="632" y="208" fill="#8C9BB0">Total size</text>
+    <text x="762" y="208" fill="#F0F4FA">112.4 GiB</text>
+    <text x="632" y="232" fill="#8C9BB0">File count</text>
+    <text x="762" y="232" fill="#F2C06B" font-weight="700">2,418,920</text>
+  </g>
+
+  <!-- Percentile cards -->
+  <text x="632" y="268" font-size="10.5" font-weight="700" letter-spacing="1.2" fill="#7F8EA3">FILE SIZE DISTRIBUTION (KLL SKETCH)</text>
+  <g font-family="ui-monospace, SFMono-Regular, Menlo, monospace" text-anchor="middle">
+    <rect x="632" y="280" width="60" height="68" rx="6" fill="#11161D" stroke="#B88435"/>
+    <text x="662" y="299" font-size="10.5" fill="#8C9BB0">P50</text>
+    <text x="662" y="320" font-size="12.5" font-weight="700" fill="#F2C06B">18 KiB</text>
+    <text x="662" y="338" font-size="9" fill="#6F7E91">tiny!</text>
+
+    <rect x="700" y="280" width="60" height="68" rx="6" fill="#11161D" stroke="#B88435"/>
+    <text x="730" y="299" font-size="10.5" fill="#8C9BB0">P75</text>
+    <text x="730" y="320" font-size="12.5" font-weight="700" fill="#F2C06B">34 KiB</text>
+    <text x="730" y="338" font-size="9" fill="#6F7E91">tiny!</text>
+
+    <rect x="768" y="280" width="60" height="68" rx="6" fill="#11161D" stroke="#283240"/>
+    <text x="798" y="299" font-size="10.5" fill="#8C9BB0">P90</text>
+    <text x="798" y="320" font-size="12.5" font-weight="700" fill="#F0F4FA">62 KiB</text>
+
+    <rect x="836" y="280" width="60" height="68" rx="6" fill="#11161D" stroke="#283240"/>
+    <text x="866" y="299" font-size="10.5" fill="#8C9BB0">P99</text>
+    <text x="866" y="320" font-size="12.5" font-weight="700" fill="#F0F4FA">240 KiB</text>
+
+    <rect x="904" y="280" width="60" height="68" rx="6" fill="#11161D" stroke="#283240"/>
+    <text x="934" y="299" font-size="10.5" fill="#8C9BB0">P100</text>
+    <text x="934" y="320" font-size="12.5" font-weight="700" fill="#75D3A6">14 MiB</text>
+    <text x="934" y="338" font-size="9" fill="#6F7E91">exact max</text>
+  </g>
+
+  <!-- Small-file alert callout -->
+  <rect x="632" y="362" width="332" height="44" rx="7" fill="#2A2013" stroke="#7A5A28"/>
+  <text x="646" y="381" font-size="11.5" font-weight="600" fill="#F2C06B">Small-file anomaly spotted in 1 click</text>
+  <text x="646" y="397" font-size="11" fill="#D5BE95">Total size looks modest, but 90% of files are under 64 KiB.</text>
+
+  <!-- Timestamps section -->
+  <text x="632" y="434" font-size="10.5" font-weight="700" letter-spacing="1.2" fill="#7F8EA3">TIMESTAMPS</text>
+  <g font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11.5">
+    <text x="632" y="458" fill="#8C9BB0">Directory created</text>
+    <text x="802" y="458" fill="#C9D3DF">2026-09-02 14:11</text>
+    <text x="632" y="480" fill="#8C9BB0">Directory modified</text>
+    <text x="802" y="480" fill="#C9D3DF">2026-12-19 03:45</text>
+    <text x="632" y="502" fill="#8C9BB0">Oldest file modified</text>
+    <text x="802" y="502" fill="#C9D3DF">2026-09-02 14:11</text>
+    <text x="632" y="524" fill="#8C9BB0">Latest file modified</text>
+    <text x="802" y="524" fill="#75D3A6">2026-12-19 03:45</text>
+  </g>
+</svg>

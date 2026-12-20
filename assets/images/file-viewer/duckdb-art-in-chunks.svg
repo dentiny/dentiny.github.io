@@ -1,0 +1,64 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 440" width="1000" height="440" font-family="Inter, -apple-system, 'Helvetica Neue', Helvetica, Arial, sans-serif">
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
+      <path d="M 1 1 L 9 5 L 1 9" fill="none" stroke="#3B4350" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+    </marker>
+    <marker id="arrow-red" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
+      <path d="M 1 1 L 9 5 L 1 9" fill="none" stroke="#D1242F" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+    </marker>
+    <marker id="arrow-green" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
+      <path d="M 1 1 L 9 5 L 1 9" fill="none" stroke="#3FA142" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+    </marker>
+  </defs>
+
+  <rect width="1000" height="440" rx="16" fill="#FFFFFF"/>
+
+  <text x="40" y="42" font-size="14" font-weight="700" letter-spacing="1.1" fill="#1F2328">WHY 4-KEY IN CHUNKS BEAT 256-KEY IN QUERIES ON DUCKDB ART INDEXES</text>
+  <text x="40" y="64" font-size="13.5" fill="#57606A">DuckDB rewrites IN lists once (column + literals) ≥ IN_CLAUSE_REWRITE_THRESHOLD (6).</text>
+
+  <!-- Bad path (Top) -->
+  <rect x="40" y="88" width="920" height="142" rx="12" fill="#FFF6F6" stroke="#E5B4B8" stroke-width="1.8"/>
+  <text x="62" y="114" font-size="12" font-weight="700" letter-spacing="1" fill="#D1242F">BEFORE — 256 KEYS IN ONE IN CLAUSE</text>
+
+  <g font-size="13" fill="#1F2328" text-anchor="middle">
+    <rect x="62" y="130" width="252" height="78" rx="8" fill="#FFFFFF" stroke="#D1242F" stroke-width="1.5"/>
+    <text x="188" y="156" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="12" font-weight="600">WHERE path IN (?1, …, ?256)</text>
+    <text x="188" y="178" font-size="12" fill="#57606A">257 expressions ≥ threshold (6)</text>
+    <text x="188" y="196" font-size="11.5" fill="#D1242F">triggers optimizer rewrite</text>
+
+    <rect x="366" y="130" width="254" height="78" rx="8" fill="#FFFFFF" stroke="#D1242F" stroke-width="1.5"/>
+    <text x="493" y="156" font-weight="700">MARK HASH_JOIN</text>
+    <text x="493" y="178" font-size="12" fill="#57606A">IN filter no longer pushed</text>
+    <text x="493" y="196" font-size="12" fill="#57606A">into ART primary-key index</text>
+
+    <rect x="672" y="130" width="266" height="78" rx="8" fill="#FFFFFF" stroke="#D1242F" stroke-width="1.5"/>
+    <text x="805" y="156" font-weight="700" fill="#D1242F">Range / Full Table Scan</text>
+    <text x="805" y="178" font-size="12" fill="#57606A">reads huge swaths of remote SSTs</text>
+    <text x="805" y="196" font-size="12" font-weight="600" fill="#D1242F">seconds per page load</text>
+  </g>
+  <path d="M 316 169 L 362 169" stroke="#D1242F" stroke-width="2" fill="none" marker-end="url(#arrow-red)"/>
+  <path d="M 622 169 L 668 169" stroke="#D1242F" stroke-width="2" fill="none" marker-end="url(#arrow-red)"/>
+
+  <!-- Good path (Bottom) -->
+  <rect x="40" y="256" width="920" height="154" rx="12" fill="#F4FAF4" stroke="#B7DDB8" stroke-width="1.8"/>
+  <text x="62" y="282" font-size="12" font-weight="700" letter-spacing="1" fill="#2A7A2E">AFTER — CHUNKED INTO 4-KEY IN QUERIES (PIPELINED ACROSS 8 POOLED CONNECTIONS)</text>
+
+  <g font-size="13" fill="#1F2328" text-anchor="middle">
+    <rect x="62" y="298" width="252" height="88" rx="8" fill="#FFFFFF" stroke="#3FA142" stroke-width="1.8"/>
+    <text x="188" y="324" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="12" font-weight="600">WHERE path IN (?1,?2,?3,?4)</text>
+    <text x="188" y="346" font-size="12" fill="#57606A">5 expressions &lt; threshold (6)</text>
+    <text x="188" y="366" font-size="11.5" font-weight="600" fill="#2A7A2E">stays a direct table filter</text>
+
+    <rect x="366" y="298" width="254" height="88" rx="8" fill="#FFFFFF" stroke="#3FA142" stroke-width="1.8"/>
+    <text x="493" y="324" font-weight="700">FilterPushdown → ART Index</text>
+    <text x="493" y="346" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11.5" fill="#2A7A2E">ARTScanType::BATCH_EQUALITY</text>
+    <text x="493" y="366" font-size="12" fill="#57606A">exact point lookups on PK</text>
+
+    <rect x="672" y="298" width="266" height="88" rx="8" fill="#FFFFFF" stroke="#3FA142" stroke-width="1.8"/>
+    <text x="805" y="324" font-weight="700" fill="#2A7A2E">Minimal Block Reads</text>
+    <text x="805" y="346" font-size="12" fill="#57606A">hits local SST cache + LRU</text>
+    <text x="805" y="366" font-size="12" font-weight="600" fill="#2A7A2E">milliseconds per batch</text>
+  </g>
+  <path d="M 316 342 L 362 342" stroke="#3FA142" stroke-width="2" fill="none" marker-end="url(#arrow-green)"/>
+  <path d="M 622 342 L 668 342" stroke="#3FA142" stroke-width="2" fill="none" marker-end="url(#arrow-green)"/>
+</svg>
