@@ -76,28 +76,23 @@
   </g>
 
   <!-- Right: Clients -->
-  <g font-size="15" fill="#1F2328">
-    <rect x="536" y="64" width="132" height="68" rx="10" fill="#F1F2F4" stroke="#3B4350" stroke-width="2"/>
-    <text x="602" y="93" text-anchor="middle" font-weight="600">Web UI</text>
-    <text x="602" y="114" text-anchor="middle" font-size="12.5" fill="#57606A">async viewport</text>
+  <g font-size="16" fill="#1F2328">
+    <rect x="536" y="64" width="198" height="68" rx="10" fill="#F1F2F4" stroke="#3B4350" stroke-width="2"/>
+    <text x="635" y="93" text-anchor="middle" font-weight="600">Web UI</text>
+    <text x="635" y="114" text-anchor="middle" font-size="13" fill="#57606A">async viewport browsing</text>
 
-    <rect x="684" y="64" width="132" height="68" rx="10" fill="#F1F2F4" stroke="#3B4350" stroke-width="2"/>
-    <text x="750" y="93" text-anchor="middle" font-weight="600">Dataset UI</text>
-    <text x="750" y="114" text-anchor="middle" font-size="12.5" fill="#57606A">Lance deep-link</text>
-
-    <rect x="832" y="64" width="124" height="68" rx="10" fill="#F1F2F4" stroke="#3B4350" stroke-width="2"/>
-    <text x="894" y="93" text-anchor="middle" font-weight="600">Agents / Quota</text>
-    <text x="894" y="114" text-anchor="middle" font-size="12.5" fill="#57606A">HTTP stats API</text>
+    <rect x="758" y="64" width="198" height="68" rx="10" fill="#F1F2F4" stroke="#3B4350" stroke-width="2"/>
+    <text x="857" y="93" text-anchor="middle" font-weight="600">Agents &amp; Quota</text>
+    <text x="857" y="114" text-anchor="middle" font-size="13" fill="#57606A">stateless HTTP stats API</text>
   </g>
 
   <!-- Client arrows -->
   <g stroke="#4A86E8" stroke-width="2" fill="none" marker-end="url(#arrow-blue)">
-    <path d="M 602 136 L 602 188"/>
-    <path d="M 750 136 L 750 188"/>
-    <path d="M 894 136 L 894 188"/>
+    <path d="M 635 136 L 635 188"/>
+    <path d="M 857 136 L 857 188"/>
   </g>
-  <text x="612" y="169" font-size="12.5" fill="#4A86E8">/dir-stats</text>
-  <text x="836" y="169" font-size="12.5" fill="#4A86E8">/size, /cached-*</text>
+  <text x="646" y="169" font-size="12.5" fill="#4A86E8">POST /api/dir-stats</text>
+  <text x="868" y="169" font-size="12.5" fill="#4A86E8">/size, /cached-*</text>
 
   <!-- Right: Stateless File Viewer -->
   <rect x="536" y="194" width="420" height="170" rx="12" fill="#F1F2F4" stroke="#3B4350" stroke-width="2"/>

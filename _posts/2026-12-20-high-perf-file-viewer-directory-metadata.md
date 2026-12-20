@@ -1,22 +1,22 @@
 ---
 title: "Building a Fast File Viewer for Directory Metadata"
 date: 2026-12-20 00:00:00 -0800
-description: "Filesystems and object stores don't maintain recursive directory size, file counts or file-size distributions. Here's how we built a unified file viewer and HTTP metadata service backed by a native DuckDB snapshot in object storage, and what it took to make scanning, indexing and reading fast."
+description: "Filesystems and object stores don't maintain recursive directory size, file counts or file-size distributions. Here's how we built a unified file viewer, HTTP metadata service and open-source DuckDB extension (filesystem_metadata) backed by DuckDB in object storage, and what it took to make scanning, indexing and reading fast."
 tags: [DuckDB, Object Storage, Rust, Systems]
 ---
 
-**Filesystems and object stores know almost everything about a file and almost nothing about a directory. Ask POSIX for `stat()` on a directory and you get 4 KiB. Ask S3 and directories don't even exist, only key prefixes. We built a file viewer and HTTP metadata service that gives instant recursive size, file counts, file-size percentiles and timestamps across tens of millions of files, with nothing to run besides a DuckDB database in a bucket.**
+**Filesystems and object stores know almost everything about a file and almost nothing about a directory. Ask POSIX for `stat()` on a directory and you get 4 KiB. Ask S3 and directories don't even exist, only key prefixes. We built a file viewer, an HTTP metadata service and an open-source DuckDB extension, [`filesystem_metadata`](https://github.com/dentiny/duckdb_filesystem_metadata), that give instant recursive size, file counts, file-size percentiles and timestamps across tens of millions of files, with nothing to run besides a DuckDB database in a bucket.**
 
 <!--more-->
 
-![Write path: scheduled indexer jobs run dir-metadata against shared NFS and S3-compatible buckets, writing native DuckDB snapshots into one object-storage bucket via duckdb_object_storage. Read path: stateless file viewer pods serve the web UI, dataset viewer deep-links, and HTTP APIs for agents and quota control, backed by a 100k-entry in-memory LRU cache, pooled 4-key IN queries, and a 2 GiB local disk SST cache.](/assets/images/file-viewer/architecture.svg)
+![Write path: scheduled indexer jobs run dir-metadata against shared NFS and S3-compatible buckets, writing native DuckDB snapshots into one object-storage bucket via duckdb_object_storage. Read path: stateless file viewer pods serve the web UI and HTTP APIs for agents and quota control, backed by a 100k-entry in-memory LRU cache, pooled 4-key IN queries, and a 2 GiB local disk SST cache.](/assets/images/file-viewer/architecture.svg)
 
 *One writer (scheduled indexer jobs), any number of stateless read-only readers, and one bucket as the only shared state.*
 
 **In brief**
 
-- **Directory metadata that actually answers operational questions.** Every directory carries recursive `size`, `file_count`, file-size percentiles (`P50`–`P100` from a KLL sketch) and four timestamps. That's enough for team and per-user storage quotas, spotting small-file storms and finding cold checkpoints.
-- **Not just a web UI.** The browser previews multimodal files inline, recognizes structured dataset directories such as `.lance` for one-click handoff to a dedicated dataset viewer, and exposes stateless HTTP endpoints for quota scripts and AI agents.
+- **Directory metadata that actually answers operational questions.** Every directory carries recursive `size`, `file_count`, file-size percentiles (`P50`–`P100` from a KLL sketch) and four timestamps. That's enough for team and per-user storage quotas, spotting small-file RPS storms and finding cold checkpoints.
+- **SQL, embedded Web UI, and HTTP APIs.** We packaged the whole workflow as a DuckDB extension ([`filesystem_metadata`](https://github.com/dentiny/duckdb_filesystem_metadata)) that scans local POSIX trees and S3 prefixes into DuckDB, serves an embedded Web UI (`fs_ui_start()`), supports incremental single-subtree refreshes, and powers stateless HTTP endpoints for quota scripts and AI agents.
 - **Nothing to operate but a bucket.** Metadata snapshots live as native DuckDB databases in object storage through [`duckdb_object_storage`](/posts/duckdb-on-object-storage/) and [`duckdb-session-wrapper`](https://github.com/dentiny/duckdb-session-wrapper). There's no Postgres, no metastore service and no cross-region replication pipeline.
 - **Fast scanning in bounded memory.** Our open-source scanner, [`dir-metadata`](https://github.com/dentiny/dir-metadata), streams completed subtrees bottom-up, merges KLL sketches on the fly, adaptively shards skewed S3 prefixes and reuses unchanged NFS listings via a flat-file hash index.
 - **Instant browsing, even across regions.** Listing directories is decoupled from metadata lookup, queries use 4-key `IN` chunks so DuckDB stays on its ART primary-key index, and two caches sit in front of S3.
@@ -26,12 +26,12 @@ tags: [DuckDB, Object Storage, Rust, Systems]
 Shared storage for data and ML workloads usually ends up split across NFS mounts and S3-compatible buckets. Once those trees grow to tens of millions of files, the same three questions come up every week:
 
 1. **Who owns the space?** Shared NFS is nearly full, and you need a breakdown by team and by user to enforce size-based quotas without waiting hours for `du -sh` to hammer the metadata server.
-2. **Why did reads slow down?** A 110 GiB dataset directory looks ordinary on paper, until you find out it holds 2.4 million 20 KiB files. Small files ruin both POSIX metadata throughput and S3 request efficiency, and total size alone won't warn you.
+2. **Why did reads slow down?** A 36 GiB directory looks tiny next to a 13 TiB dataset, until you find out it holds 3.4 million 6 KiB files. Small files turn simple reads into massive `STAT`/`GET`/`LIST` RPS pressure, throttling and request-cost amplification, and total size alone won't warn you.
 3. **What can we clean up?** Checkpoints and old experiments pile up quietly. Knowing the newest and oldest file modification time inside a subtree turns cleanup from guesswork into a quick check.
 
 Neither POSIX nor S3 answers any of those out of the box. POSIX `stat()` on a directory returns only the inode's block size, and directory `mtime` changes only when direct children are added or removed. S3 `ListObjectsV2` with a `/` delimiter gives back `CommonPrefixes` with no size, no file count and no `LastModified` timestamp.
 
-Scanning on demand doesn't scale. The practical answer is a precomputed metadata index updated on a schedule, paired with a browser and an HTTP API that read from it without touching the underlying storage.
+Scanning on demand doesn't scale. The practical answer is a precomputed metadata index updated on a schedule, paired with a browser, SQL queries and an HTTP API that read from it without touching the underlying storage.
 
 ## What a directory needs to tell you
 
@@ -40,7 +40,7 @@ Each indexed directory stores three groups of fields:
 | Field | What it tells you | Why we keep it |
 | --- | --- | --- |
 | `size` | Recursive bytes under the directory | Team and individual storage attribution, budget alerts and size-based quota control |
-| `file_count` and `P50 / P75 / P90 / P99 / P100` | How many files live here, and how big they are | Catches small-file problems that total size hides |
+| `file_count` and `P50 / P75 / P90 / P99 / P100` | How many files live here, and how big they are | Catches small-file RPS hotspots that total size hides |
 | `created_at`, `modified_at`, `oldest_file_modified_at`, `latest_file_modified_at` | When the directory and its contents were touched | Separates active datasets from stale checkpoints |
 
 > Total size hides small files. Percentiles expose them.
@@ -50,52 +50,64 @@ Exact recursive percentiles across 50 million files would mean keeping and sorti
 - Each sketch takes a few kilobytes of memory whether the directory holds a thousand files or ten million.
 - Sketches merge bottom-up (`parent.merge(&child)`), so a single pass over the tree rolls up distributions for every ancestor at once.
 - `P100` is always the exact maximum file size, intermediate percentiles are exact for small directories and tightly bounded for large ones, and empty directories never allocate a sketch (`Option<KllSketch<i64>>`).
-- Sketches serialize cleanly to bytes, so incremental scans can store and reuse them.
+- Sketches serialize cleanly to bytes and live right inside each cached row. When a single subdirectory changes, an incremental subtree scan refreshes only that subtree and re-merges sketches up its ancestor chain without rescanning untouched siblings.
 
 ## More than a file browser
 
 ### The UI
 
-The web app puts multi-region NFS mounts and object-storage buckets behind one interface: editable path navigation, shareable URLs, sorting, and inline previews for images, video, audio, PDFs and text files. Large text files are read in 64 KiB byte-range pages so opening a multi-gigabyte log doesn't freeze the tab.
+The web interface puts local/NFS directories and S3-compatible object-storage buckets behind one browser: cached roots, breadcrumb and path navigation, sorting by recursive size or timestamp, inline previews for multimodal and large text files (fetched in 64 KiB byte-range pages so opening a multi-gigabyte log doesn't freeze the tab), and one-click subtree refreshes.
+
+![DuckDB FS Metadata locations view showing cached local directories and S3 prefixes with their total size and file count.](/assets/images/file-viewer/ui-locations.png)
+
+*Cached roots across local POSIX trees and S3 prefixes, ready to open from one place.*
+
+![Directory browser listing subdirectories with recursive Size, Created, Modified, file-count Attributes pills, and per-directory Refresh Subtree actions.](/assets/images/file-viewer/ui-browser.png)
+
+*Directory listing sorted by recursive size: `fineweb-edu-parquet` holds 13.0 TiB in 14,820 files, while `token-cache-smallfiles` holds 36.2 GiB in 3,466,953 files.*
 
 Clicking a directory's `Attributes` pill opens its breakdown: total size, file count, the five size-percentile cards and all four timestamps.
 
-![File Viewer UI showing a directory listing with Size, Modified, Attributes file-count pills, a one-click Lance Viewer link, and the Directory Attributes modal highlighting a 2.4-million-file small-file anomaly where P50 is 18 KiB and P90 is 62 KiB.](/assets/images/file-viewer/ui-overview.svg)
+![Directory Attributes modal for token-cache-smallfiles showing 36.2 GiB across 3,466,953 files with P50 at 6.0 KiB, P75 at 12.0 KiB, P90 at 24.0 KiB, P99 at 64.0 KiB, and P100 at 512.0 KiB, plus directory and file modification timestamps.](/assets/images/file-viewer/ui-dir-attributes.png)
 
-*A 112 GiB directory looks fine in a size-only report. Clicking `Attributes` shows right away that 90% of its 2.4 million files are under 64 KiB.*
+*A 36.2 GiB directory looks harmless in a size-only report. One click on `Attributes` shows that its median file is 6 KiB and 99% of its 3.46 million files are under 64 KiB.*
 
-### Dataset visualization
+### SQL analytics and HTTP stats for agents and quota control
 
-A plain file list stops being enough once a bucket holds structured ML datasets. Formats like [Lance](https://lancedb.github.io/lance/) store a dataset as a `.lance` directory full of manifests, data fragments and indexes: useful on disk, hard to read as raw filenames.
+Because the cache is an ordinary DuckDB table (`_fs_metadata.dir_metadata` with an ART primary-key index on `path`), you can query the entire tree directly with SQL:
 
-When the viewer lists a `.lance` directory, or when someone follows a link into a subpath inside one, it resolves the enclosing dataset root and shows an **Open in Lance Viewer** action that passes the URI and region straight to a dedicated dataset viewer. The dataset viewer links back the other way when you want to inspect raw files or directory sizes. The file viewer stays generic while still handing off cleanly to format-specific tools.
+```sql
+-- Spot small-file RPS hotspots across all indexed directories
+SELECT path, stats.file_count, stats.size_bytes, stats.size_p50, stats.size_p99
+FROM _fs_metadata.dir_metadata
+WHERE stats.file_count >= 100000 AND stats.size_p50 < 65536
+ORDER BY stats.file_count DESC;
+```
 
-### HTTP stats for agents and quota control
-
-Humans want a browser; scripts and agents want one HTTP call. The viewer exposes the same metadata index over stateless endpoints:
+For services, scripts and AI agents that don't embed DuckDB directly, the viewer exposes the same metadata index over stateless HTTP endpoints:
 
 ```bash
 # Quick size lookup for a file or directory
-GET /api/size?uri=s3://datasets/pretrain/raw-web-shards&region=us-east-1
+GET /api/size?uri=s3://training-lake/raw-events&region=us-east-1
 
 # Full cached stats: size, file_count, timestamps and P50-P100 percentiles
-GET /api/cached-directory-stats?uri=/mnt/shared/team-a/checkpoints&region=us-east-1
+GET /api/cached-directory-stats?uri=/mnt/ml-storage/datasets/token-cache-smallfiles&region=us-east-1
 ```
 
 Responses come straight out of the DuckDB snapshot in milliseconds:
 
 ```json
 {
-  "uri": "s3://datasets/pretrain/raw-web-shards",
+  "uri": "/mnt/ml-storage/datasets/token-cache-smallfiles",
   "region": "us-east-1",
   "stats": {
-    "size": 120688574464,
-    "file_count": 2418920,
-    "created_at": "2026-09-02T14:11:00+00:00",
-    "modified_at": "2026-12-19T03:45:00+00:00",
-    "oldest_file_modified_at": "2026-09-02T14:11:00+00:00",
-    "latest_file_modified_at": "2026-12-19T03:45:00+00:00",
-    "size_percentiles": { "p50": 18432, "p75": 34816, "p90": 63488, "p99": 245760, "p100": 14680064 }
+    "size": 38912480192,
+    "file_count": 3466953,
+    "created_at": "2026-06-15T04:20:00+00:00",
+    "modified_at": "2026-12-19T06:05:33+00:00",
+    "oldest_file_modified_at": "2026-06-15T04:21:05+00:00",
+    "latest_file_modified_at": "2026-12-19T06:05:31+00:00",
+    "size_percentiles": { "p50": 6144, "p75": 12288, "p90": 24576, "p99": 65536, "p100": 524288 }
   }
 }
 ```
@@ -103,7 +115,7 @@ Responses come straight out of the DuckDB snapshot in milliseconds:
 That supports two things we couldn't do cleanly before:
 
 - **Automated size and small-file governance.** A scheduled job polls `/api/cached-directory-stats` for every team and user directory, tracks growth, enforces quotas and flags small-file regressions (`P50 < 1 MiB` and `file_count > 100k`) without touching NFS or listing S3.
-- **Agents that check before acting.** Before an AI agent copies, converts or trains on a path, it can ask `/api/cached-directory-stats` whether that prefix is 500 MiB or 40 TiB and whether it holds 50 shards or two million tiny files.
+- **Agents that check before acting.** Before an AI agent copies, converts or trains on a path, it can ask `/api/cached-directory-stats` whether that prefix is 500 MiB or 40 TiB and whether it holds 50 shards or three million tiny files.
 
 ## One bucket, no database to run
 
@@ -238,10 +250,39 @@ After all the Rust, Arrow and DuckDB work, two small frontend bugs almost hid th
 - **Cold cross-region starts still pay for the first fetch.** Until the local SST cache warms up after a pod restart, the first lookup on a fresh pod pays remote S3 latency.
 - **4-key `IN` chunks mean more SQL statements.** Splitting a 200-key lookup into 50 tiny statements adds a bit of prepare/dispatch overhead, which is still far cheaper than one table scan over S3.
 
+## Try it
+
+If you want to run this yourself, against a local `.duckdb` file or a shared database in S3 via `duckdb_object_storage`, the whole workflow is packaged in [`duckdb_filesystem_metadata`](https://github.com/dentiny/duckdb_filesystem_metadata):
+
+```sql
+INSTALL duck_schema FROM community;
+LOAD duck_schema;
+LOAD filesystem_metadata;
+
+-- Index a local directory tree or an S3 prefix (credentials come from CREATE SECRET)
+SELECT * FROM fs_populate_cache('/mnt/ml-storage/datasets');
+
+-- Or incrementally refresh one changed subdirectory and cascade updates up to the root
+SELECT * FROM fs_populate_cache(
+    '/mnt/ml-storage/datasets',
+    target_dir := '/mnt/ml-storage/datasets/token-cache-smallfiles'
+);
+
+-- Query cached recursive metadata with SQL
+SELECT name, kind, size_bytes, file_count, size_p50, modified_at
+FROM fs_list('/mnt/ml-storage/datasets')
+ORDER BY size_bytes DESC NULLS LAST;
+
+-- Start the embedded Web UI on a free local port
+SELECT * FROM fs_ui_start();
+```
+
 ## The pieces
 
-The three core components behind this setup are open source:
+All the building blocks behind this setup are open source:
 
+- [`duckdb_filesystem_metadata`](https://github.com/dentiny/duckdb_filesystem_metadata): DuckDB extension tying scanning, versioned metadata storage, incremental subtree refreshes, SQL queries and the embedded Web UI together.
 - [`dir-metadata`](https://github.com/dentiny/dir-metadata): streaming recursive scanner for local filesystems and object storage, with KLL file-size sketches, adaptive S3 prefix sharding and incremental `mtime` caching.
 - [`duckdb_object_storage`](https://github.com/dentiny/duckdb-object-storage): native DuckDB databases stored directly in object storage (see the [architecture post](/posts/duckdb-on-object-storage/)).
 - [`duckdb-session-wrapper`](https://github.com/dentiny/duckdb-session-wrapper): Rust connection lifecycle, pooling, `SnapshotReader` and Arrow `RecordBatch` ingestion for DuckDB.
+- [`duck_schema`](https://github.com/dentiny/duckdb_schema_management): versioned DuckDB schema migrations used by `filesystem_metadata`.
