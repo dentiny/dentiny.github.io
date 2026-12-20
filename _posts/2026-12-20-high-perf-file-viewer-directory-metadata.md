@@ -9,9 +9,9 @@ tags: [DuckDB, Object Storage, Rust, Systems]
 
 <!--more-->
 
-![Write path: scheduled indexer jobs run dir-metadata against shared NFS and S3-compatible buckets, writing native DuckDB snapshots into one object-storage bucket via duckdb_object_storage. Read path: stateless file viewer pods serve the web UI and HTTP APIs for agents and quota control, backed by a 100k-entry in-memory LRU cache, pooled 4-key IN queries, and a 2 GiB local disk SST cache.](/assets/images/file-viewer/architecture.svg)
+![Write path: metadata indexer jobs (scheduled CronJobs or one-shot triggered runs) run dir-metadata against shared NFS and S3-compatible buckets, writing native DuckDB snapshots into one object-storage bucket via duckdb_object_storage. Read path: stateless file viewer pods serve the web UI and HTTP APIs for agents and quota control, backed by a 100k-entry in-memory LRU cache, pooled 4-key IN queries, and a 2 GiB local disk SST cache.](/assets/images/file-viewer/architecture.svg)
 
-*One writer (scheduled indexer jobs), any number of stateless read-only readers, and one bucket as the only shared state.*
+*One writer (a scheduled CronJob or one-shot triggered run), any number of stateless read-only readers, and one bucket as the only shared state.*
 
 **In brief**
 
@@ -119,13 +119,13 @@ That supports two things we couldn't do cleanly before:
 
 ## One bucket, no database to run
 
-Each storage domain (a regional NFS mount, or a group of buckets) is scanned by a scheduled Kubernetes CronJob: every 12 hours for busy shared filesystems, daily for large object-storage buckets.
+Each storage domain (a regional NFS mount, or a group of buckets) is indexed either on a schedule (a Kubernetes CronJob running every 12 hours for busy shared filesystems or daily for large object-storage buckets) or as a one-shot triggered run: kicked off from the UI (**Populate Cache** / **Refresh Subtree**), from SQL via `fs_populate_cache`, or at the end of a data pipeline to refresh just the prefix it wrote.
 
-Each CronJob writes a native DuckDB database straight into an object-storage bucket using [`duckdb_object_storage`](/posts/duckdb-on-object-storage/) (built on [SlateDB](https://slatedb.io/) and [Apache OpenDAL](https://opendal.apache.org/)). Viewer pods use [`duckdb-session-wrapper`](https://github.com/dentiny/duckdb-session-wrapper)'s `SnapshotReader` to attach the same database read-only and reopen it every 30 minutes to pick up new publishes.
+The indexer writes a native DuckDB database straight into an object-storage bucket using [`duckdb_object_storage`](/posts/duckdb-on-object-storage/) (built on [SlateDB](https://slatedb.io/) and [Apache OpenDAL](https://opendal.apache.org/)). Viewer pods use [`duckdb-session-wrapper`](https://github.com/dentiny/duckdb-session-wrapper)'s `SnapshotReader` to attach the same database read-only and reopen it every 30 minutes to pick up new publishes.
 
 > The only thing to operate is a bucket.
 
-The CronJob is the only writer. Viewer pods are completely stateless and read-only, so a pod in Europe can attach a snapshot published in US-East directly from the bucket, with DuckDB's ART primary-key index working the same way it does on local disk.
+The indexer is the only writer. Viewer pods are completely stateless and read-only, so a pod in Europe can attach a snapshot published in US-East directly from the bucket, with DuckDB's ART primary-key index working the same way it does on local disk.
 
 ### Why a database instead of file attributes?
 
@@ -244,7 +244,7 @@ After all the Rust, Arrow and DuckDB work, two small frontend bugs almost hid th
 
 ## What it costs
 
-- **Metadata is eventually fresh, not live.** Stats lag behind writes until the next scheduled scan (12–24 hours), plus up to 30 minutes before a viewer pod reopens the latest snapshot.
+- **Metadata is eventually fresh, not live.** Stats lag behind writes until the next scheduled or triggered scan, plus up to 30 minutes before a viewer pod reopens the latest snapshot.
 - **NFS `mtime` reuse misses in-place rewrites.** POSIX updates a directory's `mtime` when entries are added, removed or renamed, not when an existing file is overwritten in place. If files aren't write-once, you need to skip caching recently modified directories and run periodic full scans.
 - **Percentiles are approximate except `P100`.** KLL sketches keep memory constant at the cost of a small bounded rank error on `P50`–`P99`; `P100` is always exact.
 - **Cold cross-region starts still pay for the first fetch.** Until the local SST cache warms up after a pod restart, the first lookup on a fresh pod pays remote S3 latency.

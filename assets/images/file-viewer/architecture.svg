@@ -27,7 +27,7 @@
   <rect width="1000" height="620" rx="16" fill="#FFFFFF"/>
 
   <!-- Section headers -->
-  <text x="44" y="42" font-size="13" font-weight="700" letter-spacing="1.2" fill="#8C7A4B">WRITE PATH — SCHEDULED INDEXERS</text>
+  <text x="44" y="42" font-size="13" font-weight="700" letter-spacing="1.2" fill="#8C7A4B">WRITE PATH — CRONJOB OR ONE-SHOT INDEXER</text>
   <text x="536" y="42" font-size="13" font-weight="700" letter-spacing="1.2" fill="#4A86E8">READ PATH — STATELESS SERVING</text>
 
   <!-- Subtle divider -->
@@ -52,10 +52,11 @@
   <text x="148" y="169" font-size="13" fill="#57606A">readdir / stat</text>
   <text x="370" y="169" font-size="13" fill="#57606A">ListObjectsV2</text>
 
-  <!-- Left: CronJob Indexer -->
+  <!-- Left: Metadata Indexer -->
   <rect x="44" y="194" width="418" height="170" rx="12" fill="#F1F2F4" stroke="#3B4350" stroke-width="2"/>
   <use href="#duck" x="64" y="210" width="34" height="34"/>
-  <text x="110" y="233" font-size="18" font-weight="600" fill="#1F2328">Metadata Indexer (CronJob)</text>
+  <text x="110" y="229" font-size="17" font-weight="600" fill="#1F2328">Metadata Indexer</text>
+  <text x="110" y="247" font-size="12" fill="#57606A">CronJob or one-shot triggered</text>
   <text x="442" y="232" text-anchor="end" font-size="12" font-weight="600" fill="#8C7A4B">ONLY WRITER</text>
 
   <g font-size="13.5" fill="#1F2328" text-anchor="middle">
