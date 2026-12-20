@@ -368,13 +368,6 @@ When a viewer pod in Europe reads a snapshot in US-East, every cold S3 round tri
 - **A 100k-entry in-memory TTL LRU cache** inside the viewer, with TTL matched to the 30-minute snapshot refresh interval. The reader separates genuine missing keys from transient DuckDB errors so a brief S3 hiccup never poisons the cache.
 - **A 2 GiB persistent local disk SST cache** inside `duckdb_object_storage`, isolated per snapshot under a local cache directory. Once hot ART index and data blocks land on disk, even LRU misses stay local.
 
-### Two bugs that survived until launch day
-
-After all the Rust, Arrow and DuckDB work, two small frontend bugs almost hid the feature on rollout day:
-
-- **`IntersectionObserver` on `<tr>` elements.** We first put `data-dir-path` on `<tr>` rows inside a `border-collapse: separate` table. In WebKit/Safari, `IntersectionObserver` doesn't reliably fire for `display: table-row` elements, so directories opened instantly while every `Size` stayed `—`. Moving `data-dir-path` onto the inner flex `<span class="entry-name">` and synchronously enqueuing initially visible rows with `getBoundingClientRect()` on mount fixed it.
-- **A leftover `hidden={isObjectStorage}` attribute.** Directory attributes were built for NFS first, and the `Attributes` column still had `hidden={isObjectStorage}` on its header and cells. Even after the backend returned full KLL percentiles and timestamps for object storage, the UI quietly hid the whole column.
-
 ## What it costs
 
 - **Metadata is eventually fresh, not live.** Stats lag behind writes until the next scheduled or triggered scan, plus up to 30 minutes before a viewer pod reopens the latest snapshot.
