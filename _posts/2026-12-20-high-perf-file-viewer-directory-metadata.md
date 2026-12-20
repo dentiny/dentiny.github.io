@@ -115,6 +115,16 @@ Each CronJob writes a native DuckDB database straight into an object-storage buc
 
 The CronJob is the only writer. Viewer pods are completely stateless and read-only, so a pod in Europe can attach a snapshot published in US-East directly from the bucket, with DuckDB's ART primary-key index working the same way it does on local disk.
 
+### Why a database instead of file attributes?
+
+A fair question is why store directory stats in an external database at all instead of writing them back onto each directory as extended file attributes (`xattr`), similar to how CephFS exposes `ceph.dir.rbytes`.
+
+We skipped extended attributes so the design stays general purpose:
+
+- **NFS version support.** Extended attributes only landed in NFSv4.2 ([RFC 8276](https://www.rfc-editor.org/rfc/rfc8276)). Managed cloud NFS services frequently still run NFSv3 or NFSv4.0/4.1 without `xattr` support.
+- **Object storage has no directory objects.** S3 prefixes aren't real objects, so there's no directory inode to attach attributes to.
+- **Read-only indexing and queryability.** Storing stats in DuckDB means the scanner only needs read-only access to the underlying storage and never mutates directory metadata on every run. It also gives one uniform index across NFSv3, NFSv4 and S3, where you can query across the whole tree (top largest directories, small-file audits) instead of issuing `getxattr` one directory at a time.
+
 ## Making the scan fast
 
 Getting a prototype working on a small folder took a day. Getting it to finish reliably on 50-million-file trees took work across [`dir-metadata`](https://github.com/dentiny/dir-metadata) and the indexer around it.
