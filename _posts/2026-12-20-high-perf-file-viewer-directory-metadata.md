@@ -17,7 +17,7 @@ tags: [DuckDB, Object Storage, Rust, Systems]
 
 - **Directory metadata that actually answers operational questions.** Every directory carries recursive `size`, `file_count`, file-size percentiles (`P50`–`P100` from a KLL sketch) and four timestamps. That's enough for team and per-user storage quotas, spotting small-file RPS storms and finding cold checkpoints.
 - **SQL, embedded Web UI, and HTTP APIs.** We packaged the whole workflow as a DuckDB extension ([`filesystem_metadata`](https://github.com/dentiny/duckdb_filesystem_metadata)) that scans local POSIX trees and S3 prefixes into DuckDB, serves an embedded Web UI (`fs_ui_start()`), supports incremental single-subtree refreshes, and powers stateless HTTP endpoints for quota scripts and AI agents.
-- **Nothing to operate but a bucket.** Metadata snapshots live as native DuckDB databases in object storage through [`duckdb_object_storage`](/posts/duckdb-on-object-storage/) and [`duckdb-session-wrapper`](https://github.com/dentiny/duckdb-session-wrapper). There's no Postgres, no metastore service and no cross-region replication pipeline.
+- **Nothing to operate but a bucket.** Metadata snapshots live as native DuckDB databases in object storage through [`duckdb_object_storage`](/posts/duckdb-on-object-storage/). There's no Postgres, no metastore service and no cross-region replication pipeline.
 - **Fast scanning in bounded memory.** Our open-source scanner, [`dir-metadata`](https://github.com/dentiny/dir-metadata), streams completed subtrees bottom-up, merges KLL sketches on the fly, adaptively shards skewed S3 prefixes and reuses unchanged NFS listings via a flat-file hash index.
 - **Instant browsing, even across regions.** Listing directories is decoupled from metadata lookup, queries use 4-key `IN` chunks so DuckDB stays on its ART primary-key index, and two caches sit in front of S3.
 
@@ -121,7 +121,7 @@ That supports two things we couldn't do cleanly before:
 
 Each storage domain (a regional NFS mount, or a group of buckets) is indexed either on a schedule (a Kubernetes CronJob running every 12 hours for busy shared filesystems or daily for large object-storage buckets) or as a one-shot triggered run: kicked off from the UI (**Populate Cache** / **Refresh Subtree**), from SQL via `fs_populate_cache`, or at the end of a data pipeline to refresh just the prefix it wrote.
 
-The indexer writes a native DuckDB database straight into an object-storage bucket using [`duckdb_object_storage`](/posts/duckdb-on-object-storage/) (built on [SlateDB](https://slatedb.io/) and [Apache OpenDAL](https://opendal.apache.org/)). Viewer pods use [`duckdb-session-wrapper`](https://github.com/dentiny/duckdb-session-wrapper)'s `SnapshotReader` to attach the same database read-only and reopen it every 30 minutes to pick up new publishes.
+The indexer writes a native DuckDB database straight into an object-storage bucket using [`duckdb_object_storage`](/posts/duckdb-on-object-storage/) (built on [SlateDB](https://slatedb.io/) and [Apache OpenDAL](https://opendal.apache.org/)). Viewer pods attach the same database read-only and periodically reopen it (every 30 minutes) to pick up new publishes.
 
 > The only thing to operate is a bucket.
 
@@ -147,9 +147,37 @@ Getting a prototype working on a small folder took a day. Getting it to finish r
 
 ### Freeing the tree as it finishes
 
-Early versions of `dir-metadata` returned a `HashMap<String, DirMetadata>` for the whole tree. At 50 million paths, holding every directory node, path string and sketch in RAM at once runs out of memory long before the scan finishes.
+Early versions of `dir-metadata` collected the whole tree into one `HashMap<String, DirMetadata>` before returning:
 
-`scan_stream` keeps only *in-flight* ancestor directories in a flat arena (`NodeSlab<T>`), each with a `remaining_children` counter. When a directory's last child finishes, its metadata and KLL sketch merge into its parent, the directory is emitted straight to the sink, and its slot goes back on the free list. Peak memory drops from `O(total directories)` to `O(active tree depth × concurrency)`.
+```text
+# Before: O(total directories) memory
+fn scan(root):
+    results = HashMap()
+    for dir in walk_all(root):          # holds every node, path and KLL sketch in RAM
+        results[dir] = accumulate(dir)
+    return results                      # OOMs long before 50M paths finish
+```
+
+At 50 million paths, keeping every directory node, path string and sketch alive until the root finishes runs out of memory.
+
+`scan_stream` keeps only *in-flight* ancestor directories in a flat arena (`NodeSlab<T>`), each tracking `remaining_children`. As soon as a directory's last child finishes, it merges into its parent, emits straight to the sink, and frees its slot:
+
+```text
+# After: O(active tree depth × concurrency) memory
+fn on_dir_listed(node_id, files, child_dirs):
+    node = slab[node_id]
+    node.meta.add_files(files)
+    node.remaining_children = len(child_dirs)
+    enqueue(child_dirs, parent = node_id)
+
+    while node.remaining_children == 0:
+        finished = slab.remove(node_id) # slot returns to free list immediately
+        if finished.parent is Some(p):
+            slab[p].meta.merge(finished.meta)   # merges size, count, timestamps & KLL sketch
+            slab[p].remaining_children -= 1
+        emit(finished.path, finished.meta)
+        node_id = finished.parent
+```
 
 Cutting redundant allocations mattered just as much. Avoiding eager `PathBuf`, `DirNode` and `DirMetadata` clones on the hot path shaved significant CPU and heap churn when every extra allocation repeats tens of millions of times.
 
@@ -157,35 +185,102 @@ Cutting redundant allocations mattered just as much. Avoiding eager `PathBuf`, `
 
 `ListObjectsV2` paginates sequentially behind a continuation token. A single listing stream tops out quickly no matter how many cores you give the pod.
 
-Our first pass shallow-listed depth-1 prefixes under the root and opened one streaming `ShardStream` per prefix. That worked when keys were spread evenly across top-level folders, and fell apart on skewed buckets where 80% of objects lived under two prefixes: 62 out of 64 concurrency slots sat idle behind one cursor.
+Our first pass shallow-listed depth-1 prefixes under the root and opened one streaming `ShardStream` per prefix:
+
+```text
+# Before: depth-1 sharding starves on skewed buckets
+top_prefixes = list_shallow(root, delimiter="/")   # e.g. ["a/", "b/"]
+for prefix in top_prefixes:
+    spawn ShardStream(prefix)                      # 80% of keys under "b/" -> 1 cursor, 63 idle workers
+```
+
+That worked when keys were spread evenly across top-level folders, and fell apart on skewed buckets where 80% of objects lived under two prefixes.
 
 `dir-metadata` now uses **adaptive multi-level prefix sharding** in `ListingMode::Flat` (with an opt-in `ListingMode::Hierarchical` worker pool for extreme trees):
 
-- Whenever active plus pending shards drop below `4 × max_concurrent_lists`, the discovery loop expands prefixes up to 3 levels deep inside the same async loop, bounded by a small discovery budget.
-- Leaf prefixes discovered during expansion emit immediately without opening a `ShardStream`.
-- Each `ShardStream` records its `base_depth` and maintains a small stack of open prefixes in lexicographical order, so a 10-million-object shard still emits completed subdirectories bottom-up in `O(depth)` memory with zero `DirMetadata` clones.
+```text
+# After: adaptive expansion up to 3 levels while parallelism is under-utilized
+discovery_queue = [(root, depth=0)]
+while active_shards + len(pending_shards) > 0 or len(discovery_queue) > 0:
+    if (active_shards + len(pending_shards)) < 4 * max_concurrent and budget > 0:
+        (prefix, depth) = discovery_queue.pop()
+        (files, sub_prefixes) = list_shallow(prefix, delimiter="/")
+        if sub_prefixes is empty:
+            emit_leaf(prefix, files)               # leaf emits immediately, no ShardStream needed
+        else if depth + 1 < 3:
+            discovery_queue.extend((p, depth + 1) for p in sub_prefixes)
+        else:
+            pending_shards.extend(ShardStream(p, base_depth=depth + 1) for p in sub_prefixes)
+    poll_next_ready_shard()                        # lexicographical stack emits dirs bottom-up in O(depth)
+```
 
-### Reusing unchanged NFS directories
+Each `ShardStream` records its `base_depth` and maintains a small stack of open prefixes in lexicographical order, so even a 10-million-object shard emits completed subdirectories bottom-up in `O(depth)` memory with zero `DirMetadata` clones.
 
-On shared NFS, most directories don't change between two 12-hour scans. `scan_stream_with_listings` checks each directory's `mtime`: if it matches the previous run, the scanner reuses the cached direct listing (its files and child directory names) instead of issuing a `readdir` plus a `stat` for every file inside. An unchanged directory drops from `1 + N` NFS RPCs to a single `stat()`.
+### Reusing unchanged NFS directories with a flat-file index
 
-### Replacing SQL lookups with a flat file
+On shared NFS, most directories don't change between two 12-hour scans. A naive scan pays `readdir` plus one `stat()` per file on every directory, every time. Our first incremental pass reused cached listings when a directory's `mtime` matched, but queried DuckDB with SQL on every directory:
 
-Once incremental reuse was wired up, profiling turned up a surprise: **looking up cached listings was now the bottleneck.** Querying DuckDB with SQL once per directory meant millions of tiny SQL queries during a scan.
+```text
+# Before (v1 full scan): 1 + N NFS RPCs on every unchanged directory
+for dir in tree:
+    entries = readdir(dir)
+    for f in entries: stat(f)
 
-We replaced per-directory SQL lookups with a local indexed flat file:
+# Before (v2 SQL cache): millions of tiny DuckDB queries during one scan
+for dir in tree:
+    if stat(dir).mtime == sql("SELECT mtime FROM prev WHERE path = ?", dir):
+        reuse sql("SELECT listing FROM prev WHERE path = ?", dir)   # SQL becomes the bottleneck
+```
 
-- At startup, the indexer streams the previous snapshot out of DuckDB in Arrow chunks (`stmt.stream_arrow`), encodes records straight from borrowed Arrow column slices without per-row `String` or `Vec<u8>` allocations, and closes DuckDB *before* sorting the index so the two don't compete for memory.
-- Lookups go through a **16-bit hash-prefix bucket table** (65,536 fixed buckets), narrowing binary search on a 50M-entry index to a tiny slice.
-- Blocking POSIX `stat` and `readdir` calls moved off Tokio's shared `spawn_blocking` pool onto a dedicated NFS worker pool, with NFS mounted at `nconnect=16` so metadata RPCs neither starve async tasks nor sit behind a single TCP stream.
+Profiling showed those per-directory SQL lookups dominated scan time. We replaced them with a **local indexed flat file** built once at startup, and moved blocking POSIX calls onto a dedicated NFS worker pool (with NFS mounted at `nconnect=16`):
+
+```text
+# After: stream once via Arrow -> 16-bit hash-prefix flat index -> O(1) bucket lookup
+# Startup (runs once before scan):
+for arrow_batch in prev_duckdb.stream_arrow("SELECT path, mtime, listing FROM prev"):
+    append_borrowed_slices_to_flat_file(arrow_batch)   # zero per-row String/Vec allocations
+prev_duckdb.close()                                    # free DuckDB RAM before sorting index
+sort_index_by_hash()
+build_bucket_table_65536()                             # buckets[hash >> 48] -> [start..end)
+
+# During scan (on dedicated NFS worker pool, not Tokio spawn_blocking):
+meta = nfs_pool.stat(dir)
+slot = binary_search(index[buckets[hash(dir) >> 48]], dir)
+if slot.found and slot.mtime == meta.mtime:
+    return read_listing(flat_file, slot.offset)        # 1 stat(), 0 readdir, 0 SQL
+else:
+    return nfs_pool.readdir_and_stat(dir)
+```
 
 ## Writing 50 million rows without running out of memory
 
 Writing the scan into a DuckDB database with `PRIMARY KEY (path)` had its own failure modes:
 
-- **Checkpoint OOMs and remote write amplification.** Pushing tens of millions of rows into a remote `duckdb_objfs://` database via SQL upserts and periodic remote checkpoints blew past 16 GiB memory limits while building the ART index and generated heavy compaction churn on S3.
-- **Arrow appender ingestion.** Switching from row-by-row SQL inserts to [`duckdb-session-wrapper`](https://github.com/dentiny/duckdb-session-wrapper)'s `ArrowAppender` (building Arrow `STRUCT` batches via `serde_arrow` and explicitly flushing) cut serialization and CPU overhead substantially.
-- **Stage locally, replace atomically.** Instead of mutating the live bucket snapshot throughout a long scan, the indexer stages batches into a local DuckDB database and atomically replaces the snapshot in object storage when the scan completes. Readers never see partial churn, and a failed job leaves the previous snapshot intact.
+```text
+# Before: remote row-by-row upserts + periodic remote checkpoints
+remote_db = attach("duckdb_objfs://metadata.duckdb")
+for dir, stats in scan_stream:
+    remote_db.exec("INSERT OR REPLACE INTO dir_metadata VALUES (?, ?)", dir, stats)
+    if elapsed > 600s:
+        remote_db.exec("CHECKPOINT")    # ART PK build OOMs 16 GiB pod; heavy S3 compaction churn
+```
+
+Pushing tens of millions of rows into a remote `duckdb_objfs://` database via SQL upserts and periodic remote checkpoints blew past 16 GiB memory limits while building the ART index and generated heavy compaction churn on S3.
+
+Now the indexer ingests Arrow `RecordBatch`es into a local staged database and publishes once at the end:
+
+```text
+# After: Arrow RecordBatch appender + local staging + atomic snapshot publish
+local_db = open_local("/tmp/stage.duckdb")
+appender = local_db.arrow_appender("dir_metadata")
+for batch in chunk_to_arrow_struct_batches(scan_stream):
+    appender.append_batch(batch)        # native columnar ingest, no SQL parse/bind per row
+appender.flush()
+local_db.exec("CHECKPOINT")
+
+atomically_replace_remote_snapshot(local_db, "duckdb_objfs://metadata.duckdb")
+# Readers never see half-written churn; a failed job leaves the previous snapshot untouched.
+```
 
 ## Making the viewer feel instant
 
@@ -196,6 +291,8 @@ Having the index in S3 solves the scan problem, not interactive latency. Opening
 When a directory has 100 subdirectories, the obvious lookup is one batched query:
 
 ```sql
+-- Before: 101 expressions >= IN_CLAUSE_REWRITE_THRESHOLD (6)
+-- Optimizer rewrites IN -> MARK HASH_JOIN -> ART range scan / full table scan over S3
 SELECT path, stats FROM dir_metadata WHERE path IN (?1, ?2, ..., ?100);
 ```
 
@@ -207,14 +304,36 @@ The query plan explained why. DuckDB's optimizer rewrites an `IN` clause once th
 
 *Smaller queries were much faster: 4-key `IN` chunks stayed below DuckDB's rewrite threshold and kept every lookup on the ART index.*
 
-Splitting lookups into **4-key `IN` chunks** and pipelining up to 8 chunks across a `ConnectionPool` brought latency from seconds down to milliseconds.
+```text
+# After: 4-key IN chunks (5 expressions < 6) -> FilterPushdown -> ARTScanType::BATCH_EQUALITY
+fn lookup_many(paths):
+    results = {}
+    for chunk in paths.chunks(4):       # pipelined up to 8 chunks across a connection pool
+        rows = conn.query(
+            "SELECT path, stats FROM dir_metadata WHERE path IN (?1, ?2, ?3, ?4)",
+            chunk,
+        )
+        results.extend(rows)
+    return results
+```
+
+Splitting lookups into **4-key `IN` chunks** and pipelining up to 8 chunks across a connection pool brought latency from seconds down to milliseconds.
 
 ### Show the rows first, fill the stats later
 
 Even with fast DuckDB point lookups, the original request path blocked in two places:
 
-1. `POST /api/connect` probed access by calling a 1-row `list()`, which opened DuckDB and fetched stats for a directory whose result was immediately discarded.
-2. `GET /api/entries` waited for DuckDB metadata on every subdirectory before returning a single row. Open a folder with 500 children and the user stared at a spinner, even though only 15 rows fit on screen.
+```text
+# Before: synchronous connect + all-or-nothing directory listing
+POST /api/connect:
+    storage.list("", limit=1)           # needlessly opens DuckDB & fetches stats, then discards them
+
+GET /api/entries?path=p:
+    entries = storage.list(p)
+    for dir in entries:                 # blocks on ALL 500 children even though 15 fit on screen
+        dir.stats = duckdb.lookup(dir)
+    return entries                      # user stares at blank spinner until the last lookup finishes
+```
 
 > Never block directory listing on metadata.
 
@@ -222,11 +341,25 @@ Even with fast DuckDB point lookups, the original request path blocked in two pl
 
 *Decoupling listing from stats turned opening a directory from a multi-second wait into an immediate render.*
 
-The read path is now split in two:
+We split listing from metadata lookup and moved stats loading to the viewport:
 
-- `POST /api/connect` calls a lightweight `probe()` that checks storage access without opening DuckDB.
-- `GET /api/entries?include_stats=false` returns the raw directory listing immediately along with a `has_stats` flag. The browser renders the clickable table right away.
-- The frontend then fetches metadata asynchronously through `POST /api/dir-stats` in **8-directory batches (up to 2 concurrent)** for rows inside or near the viewport (`rootMargin: 400px`). Cells show `…` while in flight and fill in as each batch returns. Scrolling triggers more batches; sorting by `Size` fetches the rest in 64-directory batches; navigating away aborts in-flight requests via `AbortController`.
+```text
+# After: lightweight probe + instant listing + viewport-batched async stats
+POST /api/connect:
+    storage.probe()                     # checks reachability only; never touches DuckDB
+
+GET /api/entries?path=p&include_stats=false:
+    return { entries: storage.list(p), has_stats: snapshot.is_some() }  # browser paints immediately
+
+# Frontend (runs after first paint, cancels via AbortController on navigation):
+visible = rows_in_viewport_plus_400px()
+observer = IntersectionObserver(rootMargin="400px 0px", on_enter=enqueue)
+for batch in chunks(visible, size=8, max_concurrent=2):
+    stats = await POST("/api/dir-stats", { paths: batch })   # backed by 100k LRU + 4-key ART queries
+    merge_into_rendered_rows(stats)                          # cells flip from "…" to size & pill
+```
+
+Scrolling triggers more 8-directory batches; clicking sort-by-`Size` fetches remaining rows in 64-directory batches; navigating away aborts all in-flight requests.
 
 ### Two caches in front of S3
 
@@ -284,5 +417,4 @@ All the building blocks behind this setup are open source:
 - [`duckdb_filesystem_metadata`](https://github.com/dentiny/duckdb_filesystem_metadata): DuckDB extension tying scanning, versioned metadata storage, incremental subtree refreshes, SQL queries and the embedded Web UI together.
 - [`dir-metadata`](https://github.com/dentiny/dir-metadata): streaming recursive scanner for local filesystems and object storage, with KLL file-size sketches, adaptive S3 prefix sharding and incremental `mtime` caching.
 - [`duckdb_object_storage`](https://github.com/dentiny/duckdb-object-storage): native DuckDB databases stored directly in object storage (see the [architecture post](/posts/duckdb-on-object-storage/)).
-- [`duckdb-session-wrapper`](https://github.com/dentiny/duckdb-session-wrapper): Rust connection lifecycle, pooling, `SnapshotReader` and Arrow `RecordBatch` ingestion for DuckDB.
 - [`duck_schema`](https://github.com/dentiny/duckdb_schema_management): versioned DuckDB schema migrations used by `filesystem_metadata`.
