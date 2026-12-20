@@ -23,34 +23,46 @@ tags: [DuckDB, Object Storage, Rust, Systems]
 
 ## The missing layer in shared storage
 
-Shared storage for data and ML workloads usually ends up split across NFS mounts and S3-compatible buckets. Once those trees grow to tens of millions of files, the same three questions come up every week:
+Shared storage for data and ML workloads usually ends up split across NFS mounts and S3-compatible buckets. Once those trees grow to tens of millions of files, neither POSIX nor S3 can answer basic operational questions out of the box.
 
-1. **Who owns the space?** Shared NFS is nearly full, and you need a breakdown by team and by user to enforce size-based quotas without waiting hours for `du -sh` to hammer the metadata server.
-2. **Why did reads slow down?** A 36 GiB directory looks tiny next to a 13 TiB dataset, until you find out it holds 3.4 million 6 KiB files. Small files turn simple reads into massive `STAT`/`GET`/`LIST` RPS pressure, throttling and request-cost amplification, and total size alone won't warn you.
-3. **What can we clean up?** Checkpoints and old experiments pile up quietly. Knowing the newest and oldest file modification time inside a subtree turns cleanup from guesswork into a quick check.
+POSIX `stat()` on a directory returns only the inode's block size (4 KiB), and directory `mtime` changes only when direct children are added or removed. S3 `ListObjectsV2` with a `/` delimiter gives back `CommonPrefixes` with no size, no file count and no `LastModified` timestamp. Running `du -sh` or a recursive `s3 ls` on demand takes hours and hammers shared metadata servers.
 
-Neither POSIX nor S3 answers any of those out of the box. POSIX `stat()` on a directory returns only the inode's block size, and directory `mtime` changes only when direct children are added or removed. S3 `ListObjectsV2` with a `/` delimiter gives back `CommonPrefixes` with no size, no file count and no `LastModified` timestamp.
+The practical answer is a precomputed metadata index updated periodically or on demand, paired with a browser, SQL queries and an HTTP API that read from it without touching the underlying storage.
 
-Scanning on demand doesn't scale. The practical answer is a precomputed metadata index updated on a schedule, paired with a browser, SQL queries and an HTTP API that read from it without touching the underlying storage.
+## Why size and file-size percentiles matter
 
-## What a directory needs to tell you
+Before talking about architecture, it's worth being clear about *which* directory metrics we index and why. Every directory stores recursive `size`, `file_count`, file-size percentiles (`P50 / P75 / P90 / P99 / P100`) and four timestamps (`created_at`, `modified_at`, `oldest_file_modified_at`, `latest_file_modified_at`). The two that drive almost every operational decision are recursive size and size percentiles.
 
-Each indexed directory stores three groups of fields:
+### Size: you can't set storage budgets without it
 
-| Field | What it tells you | Why we keep it |
-| --- | --- | --- |
-| `size` | Recursive bytes under the directory | Team and individual storage attribution, budget alerts and size-based quota control |
-| `file_count` and `P50 / P75 / P90 / P99 / P100` | How many files live here, and how big they are | Catches small-file RPS hotspots that total size hides |
-| `created_at`, `modified_at`, `oldest_file_modified_at`, `latest_file_modified_at` | When the directory and its contents were touched | Separates active datasets from stale checkpoints |
+Shared filesystems and data-lake buckets fill up quietly. When capacity hits 90%, the first question is always the same: who owns the space?
+
+Without per-directory recursive size, you can't allocate storage budgets to each team or each individual, show owners their actual footprint, alert when a directory crosses its quota, or enforce automated size-based retention. You end up either over-provisioning storage or running ad-hoc `du` jobs after an outage has already happened. Having instant recursive `size` for every directory turns storage governance from fire-fighting into routine accounting.
+
+### Percentiles: preventing small-file storms
+
+Total bytes alone hides how data is laid out. A 36 GiB directory looks negligible next to a 13 TiB dataset, yet 3.4 million 6 KiB files cause far more operational pain than 14,000 × 1 GiB Parquet shards.
+
+Too many small files hurt storage infrastructure in three concrete ways:
+
+- **Cloud storage rate limits (excessive RPS).** Reading, training on, or scanning millions of tiny files turns modest byte volume into huge `GET`, `HEAD`, `STAT` and `LIST` request-per-second spikes. Workloads quickly hit cloud vendor per-prefix or per-bucket rate limits and trigger throttling across the cluster.
+- **Metadata overhead on the storage backend.** On shared POSIX filesystems (NFS, Lustre, GPFS), every file consumes an inode, directory entries and metadata-server RPCs; on object storage, every object adds index overhead and per-request cost. Millions of tiny files saturate the metadata tier long before disk space or network bandwidth runs out.
+- **Data migration overhead.** Copying, syncing or migrating data across regions or clusters becomes bottlenecked by per-file API latency instead of throughput. Migrating 100 GiB of 1 GiB shards runs at line rate in seconds; migrating 100 GiB of 10 KiB files means ten million individual requests and stretches into hours.
 
 > Total size hides small files. Percentiles expose them.
 
-Exact recursive percentiles across 50 million files would mean keeping and sorting every file size for every ancestor directory. Instead, [`dir-metadata`](https://github.com/dentiny/dir-metadata) tracks each active directory's distribution with an [Apache DataSketches](https://datasketches.apache.org/) KLL sketch:
+We store full percentiles (`P50`, `P75`, `P90`, `P99`, `P100`) rather than just an average (`size / file_count`) because averages are easy to skew: a handful of 50 GiB checkpoints next to two million 4 KiB files produces a healthy-looking average, while `P50 = 4 KiB` and `P90 = 16 KiB` immediately flag the problem.
 
-- Each sketch takes a few kilobytes of memory whether the directory holds a thousand files or ten million.
+### How we compute percentiles without sorting 50 million files
+
+Exact recursive percentiles across 50 million files would mean keeping and sorting every file size for every ancestor directory. Instead, [`dir-metadata`](https://github.com/dentiny/dir-metadata) maintains an [Apache DataSketches](https://datasketches.apache.org/) KLL sketch per active directory:
+
+- Each sketch takes only a few kilobytes of memory whether the directory holds a thousand files or ten million.
 - Sketches merge bottom-up (`parent.merge(&child)`), so a single pass over the tree rolls up distributions for every ancestor at once.
 - `P100` is always the exact maximum file size, intermediate percentiles are exact for small directories and tightly bounded for large ones, and empty directories never allocate a sketch (`Option<KllSketch<i64>>`).
 - Sketches serialize cleanly to bytes and live right inside each cached row. When a single subdirectory changes, an incremental subtree scan refreshes only that subtree and re-merges sketches up its ancestor chain without rescanning untouched siblings.
+
+Alongside size and percentiles, each directory also stores four timestamps (`created_at`, `modified_at`, `oldest_file_modified_at` and `latest_file_modified_at`) so teams can separate actively written datasets from stale checkpoints ready for archival or cleanup.
 
 ## More than a file browser
 
